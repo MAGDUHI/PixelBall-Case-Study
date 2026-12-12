@@ -1,2 +1,3 @@
 # PixelBall-Case-Study
-An independently developed multiplayer football management platform.
+PixelBall — Multiplayer Football Management Game for Telegram
+An independently developed, full-scale football management game built on the Telegram Bot Platform.
