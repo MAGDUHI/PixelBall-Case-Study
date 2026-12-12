@@ -2,13 +2,11 @@
 
 ## 1. Introduction
 
-One of the major engineering challenges in PixelBall was designing a tournament scheduling system capable of distributing match processing workloads across the entire day.
+One of the most challenging engineering problems in PixelBall was designing a tournament scheduling mechanism that could distribute processing workloads across the entire day.
 
-The challenge was not simply finding an available time for each tournament. Time itself had become a shared and limited resource that needed to be allocated fairly and efficiently.
+The challenge was not simply finding an available time for each tournament. Time had become a shared and limited resource that needed to be allocated fairly, efficiently, and consistently.
 
-To address this problem, PixelBall evolved from an initial fixed-capacity scheduling approach into a more dynamic scheduling mechanism called **DTS (Dynamic Tournament Scheduling)**.
-
-DTS was designed to distribute tournament rounds across the day, progressively increase scheduling capacity, and prevent scheduling conflicts for participating clubs.
+The initial fixed-slot scheduling approach eventually evolved into **DTS (Dynamic Tournament Scheduling)**, a scheduling mechanism built around progressive capacity allocation, club-level conflict prevention, and database-level concurrency coordination.
 
 ## 2. The Engineering Problem
 
@@ -16,33 +14,33 @@ DTS was designed to distribute tournament rounds across the day, progressively i
 
 A tournament round can involve substantial backend processing.
 
-Depending on the tournament, a single round may require simulating multiple matches, sometimes up to 16 games.
+Depending on the tournament, a single round may contain up to 16 matches.
 
-Each match involves several operations, including:
+Each match can involve several operations:
 
 - Fetching relevant data from PostgreSQL.
-- Processing match simulation logic.
-- Inserting, updating, and deleting database records where required.
-- Processing match results and related game information.
+- Executing match simulation logic.
+- Inserting, updating, and deleting database records.
+- Processing match results.
 - Updating tournament and league statistics.
-- Generating visual assets, including league and top-scorer tables.
+- Generating visual assets, including league tables and top-scorer tables.
 
-Consequently, scheduling multiple tournament rounds without considering their processing workload could concentrate resource-intensive operations into limited periods of the day.
+These operations can create considerable processing workloads, particularly when multiple tournament rounds are executed within a short period.
 
 ### 2.2 Time as a Shared Resource
 
-Tournament rounds were not intended to execute simultaneously.
+Tournament rounds were designed to execute at separate scheduled times.
 
-This introduced a scheduling problem: the system had to distribute a limited number of execution opportunities among multiple tournaments.
+This introduced a resource allocation problem: multiple tournaments needed access to a limited number of execution opportunities throughout the day.
 
-The scheduling mechanism needed to satisfy several requirements:
+The scheduling mechanism had to satisfy several requirements:
 
-- Distribute tournament rounds across the full day.
-- Prevent multiple tournaments from occupying the same time slot.
-- Limit the number of daily scheduling slots assigned to each tournament.
-- Prevent participating clubs from receiving conflicting match schedules.
-- Release occupied scheduling capacity when tournaments ended or were cancelled.
-- Support increasing numbers of tournaments without concentrating all activity into a small portion of the day.
+- Distribute tournament rounds across the entire day.
+- Control how frequently each time slot is allocated.
+- Limit the number of daily slots assigned to each tournament.
+- Prevent scheduling conflicts for participating clubs.
+- Release occupied capacity when tournaments ended or were cancelled.
+- Support increasing tournament activity without concentrating workloads into a few specific hours.
 
 ## 3. Initial Scheduling Approach
 
@@ -54,140 +52,237 @@ A full day contains:
 \frac{24 \times 60}{3} = 480
 \]
 
-Therefore, the scheduling system had **480 available time slots per day**.
+This provided **480 global scheduling slots per day**.
 
 The initial allocation rules were:
 
 - Each time slot could be assigned only once.
 - Each tournament could receive a maximum of four time slots per day.
-- Tournament rounds were distributed across these predefined intervals.
+- Tournament rounds were assigned to predefined intervals.
 
-This approach provided a predictable scheduling structure and prevented multiple tournaments from being assigned to the same slot.
-
-However, a fixed single-use allocation model did not provide a flexible way to increase overall capacity while maintaining balanced distribution throughout the day.
+This provided a predictable scheduling structure, but a fixed single-use allocation model did not provide a flexible way to increase total capacity while maintaining balanced distribution.
 
 This limitation led to the development of DTS.
 
 ## 4. Dynamic Tournament Scheduling (DTS)
 
-DTS introduced a progressive capacity allocation mechanism.
+DTS introduced a progressive capacity allocation algorithm.
 
-Instead of treating all time slots as permanently limited to a single allocation, the system organizes allocation into successive capacity levels.
+Instead of permanently limiting each time slot to a single allocation, the system organizes allocations into successive occupancy levels.
 
-### 4.1 Daily Time Slot Structure
+### 4.1 Global Time Slot Structure
 
 The day is divided into 480 three-minute intervals.
 
-Each interval represents a scheduling opportunity for a tournament round.
+The implementation defines the following scheduling constants:
 
-The system maintains information about how frequently each time slot has been allocated.
+- `MIN_ROUND_GAP_MINUTES = 3`
+- `GLOBAL_SLOT_COUNT = 480`
+- `MAX_DAILY_SLOTS = 4`
+
+The function `global_slot_index()` maps a daily clock time to its corresponding three-minute slot.
 
 ### 4.2 Progressive Capacity Allocation
 
-The central idea behind DTS is to distribute allocations evenly before increasing the utilization of individual time slots.
+The central principle of DTS is to distribute allocations evenly before increasing the utilization of individual slots.
 
-The allocation process follows successive capacity levels:
+For every allocation, the system calculates the minimum occupancy across all 480 slots:
+
+\[
+L = \min(C_1,C_2,\ldots,C_{480})
+\]
+
+Where:
+
+- \(C_i\) represents the number of allocations assigned to slot \(i\).
+- \(L\) represents the current minimum occupancy level.
+
+A slot can be selected only if:
+
+\[
+C_i = L
+\]
+
+This creates successive allocation levels.
 
 **Level 1 — First Allocation**
 
-The system attempts to use every one of the 480 time slots once before assigning any slot for a second time.
+The system attempts to allocate every one of the 480 slots once.
 
-As long as an unused time slot exists, an already-used slot cannot be selected again.
+As long as an unused slot exists, a slot that has already been allocated cannot be selected again.
 
 **Level 2 — Second Allocation**
 
-After all 480 slots have received their first allocation, the system can begin assigning time slots for a second time.
+After every slot has received its first allocation, the minimum occupancy level increases.
 
-The same distribution principle applies: the system attempts to complete the second allocation level across the day before increasing utilization further.
+The system can now begin allocating slots for a second time.
 
 **Level 3 and Subsequent Levels**
 
-The same process continues for additional capacity levels.
+The same principle continues as scheduling demand grows.
 
-The system progressively increases the number of allocations available across the day rather than concentrating new tournament rounds into a small number of already-popular intervals.
+The system increases overall capacity progressively while attempting to preserve an even distribution across the day.
 
-This creates a balanced, tier-based allocation strategy.
+This mechanism is implemented through functions including:
+
+- `allocate_global_slots()`
+- `validate_schedule_sequence()`
 
 ### 4.3 Tournament Allocation Limit
 
-Despite the progressive capacity mechanism, each tournament is limited to a maximum of four scheduled time slots per day.
+Each tournament is restricted to a maximum of four scheduled rounds per day.
 
-This constraint prevents an individual tournament from consuming an excessive share of the available scheduling capacity.
+The limit is defined by `MAX_DAILY_SLOTS`.
 
-## 5. Club Scheduling Conflict Prevention
+This prevents an individual tournament from consuming an excessive share of the scheduling capacity.
 
-Balanced global time allocation alone is not sufficient.
+## 5. Reconstructing Global Scheduling State
 
-A tournament scheduling system must also consider the schedules of individual clubs.
+DTS does not rely exclusively on a temporary in-memory allocation counter.
 
-A club may participate in multiple tournaments, so allocating two different tournament rounds too close together could create a scheduling conflict.
+The function `global_slot_state()` reconstructs global occupancy from persisted tournament schedules.
 
-DTS enforces a minimum interval of three minutes between scheduled matches involving the same club.
+It:
 
-This constraint is evaluated in several situations:
+1. Retrieves tournaments with active statuses.
+2. Reads their stored `matches_time` values.
+3. Converts each valid time into its corresponding three-minute slot.
+4. Reconstructs the occupancy count for all 480 slots.
+5. Collects exact scheduled minutes for additional conflict checks.
+
+The reconstructed state provides the input required by the progressive allocation algorithm.
+
+The implementation also supports excluding a specific tournament when reconstructing global occupancy, which is useful when validating changes to an existing tournament schedule.
+
+## 6. Club Scheduling Conflict Prevention
+
+Balanced global allocation alone is not sufficient.
+
+A club may participate in multiple tournaments, so its schedule must be considered across all active tournament memberships.
+
+### 6.1 Minimum Gap Enforcement
+
+DTS enforces a minimum three-minute interval between matches involving the same club.
+
+The implementation uses:
+
+`MIN_CROSS_TOURNAMENT_GAP_MINUTES = 3`
+
+The `schedule_conflicts()` function compares proposed times against the active schedules of the relevant clubs.
+
+### 6.2 Circular Time Comparison
+
+Daily schedules require special handling around midnight.
+
+For example, the distance between a late-night match and an early-morning match must be calculated across the day boundary.
+
+PixelBall uses `circular_minute_distance()` to calculate the minimum distance between two daily times:
+
+\[
+d(a,b)=\min(|a-b|,1440-|a-b|)
+\]
+
+This ensures that time conflicts are detected correctly even when they cross midnight.
+
+### 6.3 Conflict Validation Points
+
+Scheduling conflicts are checked in several situations:
 
 - When a tournament is created.
-- When a tournament schedule is changed.
+- When a tournament schedule is modified.
 - When a club joins a tournament.
 
-The purpose is to ensure that a new scheduling decision does not introduce conflicts into an existing club schedule.
+The implementation retrieves active club schedules through `fetch_active_club_schedules()` and uses `schedule_conflicts()` to identify conflicting matches.
 
-## 6. Scheduling Capacity Lifecycle
+## 7. Alternative Time Suggestions
 
-Allocated time slots must remain reusable.
+DTS also includes a mechanism for suggesting alternative scheduling times.
 
-If a tournament is cancelled or completed, its occupied scheduling capacity is released.
+When a requested time fails validation, `suggest_available_time()` searches for a nearby valid minute.
 
-This allows the scheduling system to reuse previously allocated time slots for future tournament rounds.
+The search considers:
 
-Capacity management therefore covers the full lifecycle of a tournament:
+- Distance from the requested time.
+- The current global occupancy level.
+- Reserved times within the submitted schedule.
+- Globally scheduled times.
+- Existing club schedules.
 
-1. Scheduling allocation.
-2. Tournament execution.
-3. Tournament completion or cancellation.
-4. Release of allocated capacity.
-5. Reuse of released scheduling opportunities.
+The candidate must belong to a slot at the current minimum occupancy level and must pass the relevant conflict checks.
 
-This prevents completed or cancelled tournaments from permanently consuming scheduling resources.
+The `check_time_interventions()` method uses this mechanism to return either a successful validation result or an alternative time suggestion.
 
-## 7. Concurrency and Scheduling Integrity
+This improves the scheduling experience by helping users resolve invalid time selections instead of simply rejecting them.
+
+## 8. Concurrency and Scheduling Integrity
 
 Tournament scheduling involves shared resources.
 
-Multiple scheduling operations may attempt to allocate or modify time slots concurrently.
+Multiple users or application operations may attempt to create, modify, or join tournaments concurrently.
 
-Therefore, the allocation process must protect shared scheduling state and prevent conflicting assignments.
+Without coordination, two operations could make scheduling decisions based on the same outdated allocation state.
 
-Database-level coordination is an important part of maintaining scheduling integrity.
+PixelBall uses PostgreSQL advisory transaction locks to coordinate critical scheduling operations.
 
-PixelBall also uses PostgreSQL advisory locking in its scheduling-related concurrency handling to coordinate critical operations.
+Two important mechanisms are provided:
 
-This helps ensure that concurrent requests do not independently make conflicting allocation decisions.
+### 8.1 Global Scheduling Lock
 
-## 8. Why DTS Matters
+The `lock_global_schedule()` function acquires a transaction-scoped advisory lock:
 
-DTS addresses more than the problem of finding an available time.
+```sql
+SELECT pg_advisory_xact_lock(426190, 480)
+```
 
-Its main design goals are:
+This provides a coordination mechanism for global schedule mutations without locking unrelated database operations.
 
-- **Balanced Distribution:** Spread tournament activity across the full day.
-- **Progressive Capacity:** Increase scheduling capacity in successive allocation levels.
-- **Fair Resource Utilization:** Avoid repeatedly selecting a small group of time slots while unused intervals remain.
-- **Tournament Isolation:** Limit each tournament to four daily scheduling slots.
-- **Club Conflict Prevention:** Enforce a minimum three-minute interval between matches involving the same club.
-- **Capacity Reusability:** Release scheduling allocations when tournaments end or are cancelled.
-- **Concurrency Safety:** Coordinate critical scheduling operations.
+### 8.2 Club-Level Scheduling Locks
 
-## 9. Engineering Significance
+The `lock_club_schedules()` function acquires transaction-scoped advisory locks for individual club identifiers.
 
-DTS evolved from an initial fixed-slot scheduling approach into a dynamic allocation mechanism designed around shared-resource utilization.
+Club identifiers are sorted before locks are acquired.
 
-The main engineering challenge was balancing three competing requirements:
+Using a stable acquisition order helps reduce the possibility of deadlocks when multiple operations need to lock overlapping sets of clubs.
 
-1. Distributing processing workloads across the day.
-2. Increasing total tournament capacity as demand grows.
+These locks provide coordination mechanisms for critical scheduling and club-membership operations.
+
+The final validation and database mutation must be performed within the appropriate transaction and locking workflow.
+
+## 9. Scheduling Capacity Lifecycle
+
+Allocated time slots must remain reusable.
+
+When a tournament is completed or cancelled, its scheduling allocations are released so they can be considered for future assignments.
+
+This allows DTS to manage scheduling capacity throughout the full tournament lifecycle:
+
+1. Scheduling allocation.
+2. Tournament execution.
+3. Completion or cancellation.
+4. Release of allocated capacity.
+5. Reuse of scheduling opportunities.
+
+Global occupancy is reconstructed from active persisted schedules, allowing released allocations to become available to subsequent scheduling operations.
+
+## 10. Engineering Significance
+
+DTS evolved from an initial fixed-slot scheduling approach into a dynamic resource allocation mechanism.
+
+The main engineering challenge was balancing three requirements:
+
+1. Distributing tournament processing workloads across the day.
+2. Increasing scheduling capacity progressively as demand grows.
 3. Preserving scheduling constraints for individual clubs.
 
-By treating time slots as reusable, capacity-managed resources and introducing progressive allocation levels, DTS provides a structured approach to tournament scheduling in PixelBall.
+The implementation combines:
 
-It represents one of the project's major backend engineering challenges and an example of evolving an initial implementation into a more sophisticated system based on operational requirements.
+- A 480-slot daily scheduling model.
+- Progressive minimum-occupancy allocation.
+- Tournament-level daily allocation limits.
+- Club-level scheduling conflict detection.
+- Circular time-distance calculations.
+- Alternative time suggestions.
+- PostgreSQL advisory transaction locks.
+- Database-backed reconstruction of scheduling state.
+
+DTS represents one of the major backend engineering challenges in PixelBall and demonstrates how operational requirements can drive the evolution of an application's scheduling architecture.
