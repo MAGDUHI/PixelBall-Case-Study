@@ -2,21 +2,19 @@
 
 ## 1. Architecture Overview
 
-PixelBall uses a modular **Handler / Service / Model** architecture to separate Telegram interaction, application logic, and database operations.
+PixelBall follows a modular **Handler / Service / Model** architecture, supported by a dedicated Database Layer.
 
-The architecture is designed to keep different responsibilities organized and make the codebase easier to maintain as game systems become more complex.
+The application separates Telegram interactions, business logic, application data models, and low-level database operations into distinct responsibilities.
 
-At a high level, the application consists of three main layers:
+The main architectural components are:
 
-- **Handler Layer:** Handles communication with Telegram and user interactions.
-- **Service Layer:** Contains application logic, game mechanics, and business rules.
-- **Model Layer:** Manages data access and database operations.
-
-PostgreSQL is used as the primary relational database.
+- **Handler Layer:** Processes Telegram updates and user interactions.
+- **Service Layer:** Implements application logic, game mechanics, and business rules.
+- **Model Layer:** Organizes data-related operations around application entities.
+- **Database Layer:** Provides database connectivity and reusable query execution utilities.
+- **PostgreSQL:** Stores persistent application data.
 
 ## 2. High-Level Architecture
-
-The following diagram illustrates the main logical layers and their relationships:
 
 ```mermaid
 flowchart TD
@@ -24,14 +22,15 @@ flowchart TD
     T --> H[Handler Layer]
     H --> S[Service Layer]
     S --> M[Model Layer]
-    M --> DB[(PostgreSQL)]
 
-    DB --> M
-    M --> S
-    S --> H
-    H --> T
-    T --> U
+    M --> D[Database Layer]
+    D --> P[Connection Pool]
+    D --> Q[queries.py]
+    P --> DB[(PostgreSQL)]
+    Q --> DB
 ```
+
+The Database Layer is responsible for providing the infrastructure used by Models to interact with PostgreSQL.
 
 ## 3. Handler Layer
 
@@ -52,7 +51,7 @@ Handlers act as the entry point between the Telegram interface and the applicati
 
 The Service layer contains the application's core logic.
 
-It is responsible for implementing game mechanics and coordinating operations across different parts of the system.
+It implements game mechanics and coordinates operations across different parts of the system.
 
 Its responsibilities include:
 
@@ -66,57 +65,83 @@ Keeping this logic separate from Telegram handlers helps prevent application rul
 
 ## 5. Model Layer
 
-The Model layer is responsible for data access and database operations.
+The Model layer organizes data-related operations around application entities and game systems.
 
-Its responsibilities include:
+Models use the Database Layer to perform database operations.
 
-- Retrieving application data.
-- Inserting and updating records.
-- Deleting data when required.
-- Providing database operations for the Service layer.
+This separation allows application-level data operations to remain distinct from the underlying connection management and query execution mechanisms.
 
-The application uses PostgreSQL to store persistent game data.
+## 6. Database Layer
 
-## 6. Request and Data Flow
+PixelBall includes a dedicated Database Layer implemented in the project's `database/` directory.
 
-A typical application operation follows this logical sequence:
+This layer provides reusable database utilities and manages communication with PostgreSQL.
+
+Its main components include:
+
+### Connection Pool Management
+
+Responsible for managing database connections and providing connections to application operations.
+
+Connection pooling helps reuse database connections instead of repeatedly establishing new connections.
+
+### Query Utilities (`queries.py`)
+
+Contains reusable Python functions for common database operations, including:
+
+- Fetching records.
+- Inserting records.
+- Updating records.
+- Deleting records.
+- Executing database queries.
+
+Models use these functions to perform data-access operations without having to independently implement the underlying query execution logic.
+
+This creates a lightweight, project-specific database access abstraction.
+
+## 7. Request and Data Flow
+
+A typical database-backed application operation follows this sequence:
 
 1. A user performs an action through Telegram.
 2. Telegram sends the corresponding update to the bot.
 3. A Handler processes the incoming update.
 4. The Handler invokes the relevant Service operation.
 5. The Service applies the required business rules.
-6. The Service uses the Model layer to access or modify database records.
-7. The result returns through the application layers.
-8. The Handler sends an appropriate response to Telegram.
+6. The Service uses the relevant Model.
+7. The Model calls reusable functions from `database/queries.py`.
+8. The Database Layer obtains the required connection through the connection pool and executes the database operation.
+9. The result returns through the application layers.
+10. The Handler sends an appropriate response to Telegram.
 
-Not every operation necessarily requires database access, but this sequence represents the general interaction model.
+Not every application operation requires database access.
 
-## 7. Architectural Benefits
+## 8. Architectural Benefits
 
-This separation of responsibilities provides several benefits:
+This architecture provides several benefits:
 
-- **Maintainability:** Changes to one responsibility can be made with less impact on unrelated parts.
-- **Separation of Concerns:** Telegram interaction, business logic, and data access have distinct responsibilities.
-- **Reusability:** Application logic can be organized independently of individual Telegram handlers.
-- **Scalability of Codebase:** New game systems can be integrated into the existing structure.
-- **Debugging:** Problems can be investigated by identifying the layer responsible for the operation.
+- **Separation of Concerns:** Telegram interactions, business logic, data operations, and database infrastructure have distinct responsibilities.
+- **Reusability:** Common database operations are implemented once and reused across Models.
+- **Maintainability:** Database connection management and query utilities are centralized.
+- **Consistency:** Models use a shared approach for accessing PostgreSQL.
+- **Extensibility:** New game systems can use the existing architectural layers.
 
-## 8. Technology
+## 9. Technology Stack
 
-| Layer | Technology |
+| Component | Technology |
 |---|---|
 | User Interface | Telegram |
 | Bot Framework | python-telegram-bot |
 | Application Logic | Python |
-| Data Access | Model Layer |
+| Data Access Organization | Handler / Model / Service |
+| Database Access | Custom Database Layer |
 | Database | PostgreSQL |
 | Operating System | Ubuntu Linux |
 
-## 9. Design Considerations
+## 10. Design Considerations
 
 PixelBall is a stateful multiplayer application in which different game systems interact with shared data.
 
-For this reason, maintaining clear boundaries between user interaction, business rules, and database operations is important.
+The separation between application logic, Models, and database infrastructure provides a structured approach to managing these interactions.
 
-The Handler / Service / Model structure provides the foundation for organizing these interactions and evolving the application over time.
+The custom Database Layer also avoids duplicating common connection and query execution logic throughout the codebase.
