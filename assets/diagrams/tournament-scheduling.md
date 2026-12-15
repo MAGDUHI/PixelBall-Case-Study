@@ -1,6 +1,6 @@
 # Tournament Scheduling — DTS
 
-PixelBall uses a Daily Time Slots (DTS) mechanism to distribute tournament match schedules across the day while validating scheduling constraints.
+PixelBall uses a Dynamic Tournament Scheduling (DTS) mechanism to distribute tournament match schedules across the day while validating scheduling constraints.
 
 ## Global Slot Allocation
 
