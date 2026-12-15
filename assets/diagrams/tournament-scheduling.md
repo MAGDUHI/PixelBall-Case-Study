@@ -52,4 +52,4 @@ flowchart TD
 
 The scheduling policy also supports finding alternative times based on proximity to the requested time and the current scheduling constraints.
 
-See [Tournament Scheduling — DTS](../docs/tournament-scheduling-dts.md) for the detailed implementation.
+See [Tournament Scheduling — DTS](/docs/tournament-scheduling-dts.md) for the detailed implementation.
